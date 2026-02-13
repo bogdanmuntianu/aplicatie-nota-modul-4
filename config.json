@@ -1,0 +1,32 @@
+{
+  "game": {
+    "width": 800,
+    "height": 600,
+    "fps": 60,
+    "title": "Gravity Platformer"
+  },
+  "physics": {
+    "gravity": 0.5,
+    "friction": 0.9,
+    "terminal_velocity": 15,
+    "jump_strength": 12
+  },
+  "player": {
+    "width": 20,
+    "height": 30,
+    "start_x": 50,
+    "start_y": 500
+  },
+  "level": {
+    "min_width": 800,
+    "min_height": 600,
+    "checkpoint_interval": 3
+  },
+  "biomes": [
+    "normal",
+    "low_gravity",
+    "high_speed",
+    "reverse_controls",
+    "zero_friction"
+  ]
+}

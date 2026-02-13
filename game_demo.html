@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Platformer - Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1e1e2e 0%, #28283e 100%);
+            font-family: 'Courier New', monospace;
+            color: #00ff00;
+        }
+        
+        .container {
+            text-align: center;
+        }
+        
+        h1 {
+            margin-bottom: 20px;
+            color: #00ffff;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+        
+        #gameCanvas {
+            display: block;
+            border: 3px solid #00ffff;
+            background: linear-gradient(to bottom, #1a3a52, #0a0a0a);
+            margin: 20px auto;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.3);
+        }
+        
+        #info {
+            margin: 20px;
+            padding: 15px;
+            background: rgba(0, 255, 0, 0.1);
+            border: 2px solid #00ff00;
+            border-radius: 5px;
+        }
+        
+        .controls {
+            margin: 20px;
+            padding: 15px;
+            background: rgba(255, 200, 100, 0.1);
+            border: 2px solid #ffc864;
+            border-radius: 5px;
+        }
+        
+        .stat {
+            display: inline-block;
+            margin: 10px 20px;
+            font-size: 16px;
+        }
+        
+        .stat-label {
+            color: #00ffff;
+        }
+        
+        .stat-value {
+            color: #00ff00;
+            font-weight: bold;
+        }
+        
+        button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            background: #00ff00;
+            color: #000;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: #00ffff;
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
+        }
+        
+        button:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎮 Gravity Platformer</h1>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div class="controls">
+            <h2>⌨️ Controls</h2>
+            <div>← → or A D: Move Left/Right</div>
+            <div>SPACE: Jump (opposite to gravity)</div>
+            <div>Q / E: Toggle Gravity (UP ↔ DOWN)</div>
+            <div>R: Reset Level</div>
+        </div>
+        
+    <div id="info">
+            <div class="stat">
+                <span class="stat-label">Level:</span>
+                <span class="stat-value" id="level">1</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Time:</span>
+                <span class="stat-value" id="timer">0.0s</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Gravity:</span>
+                <span class="stat-value" id="gravity">DOWN</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Velocity:</span>
+                <span class="stat-value" id="velocity">0.0</span>
+            </div>
+            <div class="stat">
+                <span class="stat-label">Position:</span>
+                <span class="stat-value" id="position">0, 0</span>
+            </div>
+        </div>
+        
+        <button onclick="resetLevel()">🔄 Reset Level</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const GRAVITY = 0.5;
+        const FRICTION = 0.9;
+        const TERMINAL_VELOCITY = 15;
+        const JUMP_STRENGTH = 7;
+        const MOVE_SPEED = 3;  // Slower movement
+        const ROTATION_SPEED = 6;  // Degrees per frame for rotation
+        
+        // Game state
+        let gameState = {
+            player: {
+                x: 50,
+                y: 500,
+                width: 20,
+                height: 30,
+                vx: 0,
+                vy: 0,
+                onGround: false,
+                rotation: 0,
+                targetRotation: 0  // For smooth rotation
+            },
+            gravity: { x: 0, y: 1 }, // DOWN
+            gravityName: 'DOWN',
+            timer: 0,
+            level: 1,
+            platforms: [],
+            obstacles: [],
+            checkpoints: [],
+            goal: { x: 720, y: 520, width: 40, height: 40 },
+            gameWon: false
+        };
+        
+        // Input
+        const input = {
+            left: false,
+            right: false,
+            jump: false
+        };
+        
+        function generateLevel(levelNum) {
+            const difficulty = Math.min(levelNum, 10);
+            
+            // Base platforms (always include floor and roof)
+            let platforms = [
+                // Floor
+                { x: 0, y: 550, width: 800, height: 50 },
+                // ROOF
+                { x: 0, y: 0, width: 800, height: 50 },
+                // Side walls
+                { x: -50, y: 0, width: 50, height: 600 },
+                { x: 800, y: 0, width: 50, height: 600 }
+            ];
+            
+            // Generate platforms based on level - designed to force a path to top-right
+            if (levelNum === 1) {
+                // Level 1: Very easy - just 3 platforms
+                platforms.push(
+                    { x: 100, y: 420, width: 120, height: 25 },
+                    { x: 300, y: 320, width: 120, height: 25 },
+                    { x: 550, y: 200, width: 120, height: 25 }
+                );
+            } else if (levelNum === 2) {
+                // Level 2: Easy - 4 platforms
+                platforms.push(
+                    { x: 80, y: 430, width: 110, height: 25 },
+                    { x: 250, y: 350, width: 110, height: 25 },
+                    { x: 420, y: 260, width: 110, height: 25 },
+                    { x: 590, y: 180, width: 110, height: 25 }
+                );
+            } else if (levelNum === 3) {
+                // Level 3: Medium - 5 platforms
+                platforms.push(
+                    { x: 70, y: 420, width: 100, height: 25 },
+                    { x: 200, y: 340, width: 100, height: 25 },
+                    { x: 330, y: 260, width: 100, height: 25 },
+                    { x: 460, y: 340, width: 100, height: 25 },
+                    { x: 590, y: 200, width: 100, height: 25 }
+                );
+            } else if (levelNum === 4) {
+                // Level 4: Interesting mix - requires gravity switching
+                platforms.push(
+                    { x: 60, y: 420, width: 95, height: 25 },
+                    { x: 180, y: 300, width: 95, height: 25 },
+                    { x: 300, y: 400, width: 95, height: 25 },
+                    { x: 420, y: 200, width: 95, height: 25 },
+                    { x: 540, y: 350, width: 95, height: 25 },
+                    { x: 650, y: 180, width: 90, height: 25 }
+                );
+            } else if (levelNum === 5) {
+                // Level 5: Vertical challenge with alternating sides
+                platforms.push(
+                    { x: 50, y: 420, width: 80, height: 25 },
+                    { x: 200, y: 300, width: 80, height: 25 },
+                    { x: 100, y: 200, width: 80, height: 25 },
+                    { x: 320, y: 280, width: 80, height: 25 },
+                    { x: 450, y: 150, width: 80, height: 25 },
+                    { x: 580, y: 280, width: 80, height: 25 },
+                    { x: 700, y: 180, width: 70, height: 25 }
+                );
+            } else if (levelNum === 6) {
+                // Level 6: Tricky gaps and corners
+                platforms.push(
+                    { x: 40, y: 420, width: 75, height: 25 },
+                    { x: 140, y: 330, width: 75, height: 25 },
+                    { x: 240, y: 410, width: 75, height: 25 },
+                    { x: 340, y: 220, width: 75, height: 25 },
+                    { x: 440, y: 340, width: 75, height: 25 },
+                    { x: 540, y: 180, width: 75, height: 25 },
+                    { x: 640, y: 300, width: 75, height: 25 },
+                    { x: 740, y: 150, width: 60, height: 25 }
+                );
+            } else if (levelNum === 7) {
+                // Level 7: Zigzag maze
+                platforms.push(
+                    { x: 30, y: 430, width: 70, height: 25 },
+                    { x: 130, y: 320, width: 70, height: 25 },
+                    { x: 230, y: 420, width: 70, height: 25 },
+                    { x: 330, y: 250, width: 70, height: 25 },
+                    { x: 430, y: 360, width: 70, height: 25 },
+                    { x: 530, y: 190, width: 70, height: 25 },
+                    { x: 630, y: 310, width: 70, height: 25 },
+                    { x: 730, y: 160, width: 70, height: 25 }
+                );
+            } else {
+                // Level 8+: Extreme difficulty
+                platforms.push(
+                    { x: 20, y: 420, width: 65, height: 25 },
+                    { x: 110, y: 310, width: 65, height: 25 },
+                    { x: 200, y: 420, width: 65, height: 25 },
+                    { x: 290, y: 240, width: 65, height: 25 },
+                    { x: 380, y: 360, width: 65, height: 25 },
+                    { x: 470, y: 180, width: 65, height: 25 },
+                    { x: 560, y: 300, width: 65, height: 25 },
+                    { x: 650, y: 220, width: 65, height: 25 },
+                    { x: 740, y: 140, width: 60, height: 25 }
+                );
+            }
+            
+            return platforms;
+        }
+        
+        function generateObstacles(levelNum, platforms) {
+            // No obstacles for now
+            return [];
+        }
+        
+        function initLevel(levelNum) {
+            gameState.level = levelNum;
+            gameState.platforms = generateLevel(levelNum);
+            gameState.obstacles = generateObstacles(levelNum, gameState.platforms);
+            
+            gameState.player.x = 50;
+            gameState.player.y = 500;
+            gameState.player.vx = 0;
+            gameState.player.vy = 0;
+            gameState.player.rotation = 0;
+            gameState.player.targetRotation = 0;
+            gameState.timer = 0;
+            gameState.gameWon = false;
+            
+            // Goal always in top-right corner
+            gameState.goal = { x: 700, y: 100, width: 40, height: 40 };
+        }
+        
+        function changeGravity(direction) {
+            // Toggle between UP and DOWN only - smooth rotation animation
+            if (gameState.gravityName === 'DOWN') {
+                gameState.gravity = { x: 0, y: -1 };
+                gameState.gravityName = 'UP';
+                gameState.player.targetRotation = 180;
+            } else {
+                gameState.gravity = { x: 0, y: 1 };
+                gameState.gravityName = 'DOWN';
+                gameState.player.targetRotation = 0;
+            }
+        }
+        
+        function updatePhysics(dt) {
+            const p = gameState.player;
+            
+            // Smooth rotation animation
+            if (p.rotation !== p.targetRotation) {
+                const diff = p.targetRotation - p.rotation;
+                const absDiff = Math.abs(diff);
+                
+                // Choose shortest rotation path
+                if (absDiff > 180) {
+                    p.rotation += (diff > 0 ? -1 : 1) * ROTATION_SPEED;
+                } else {
+                    p.rotation += (diff > 0 ? 1 : -1) * ROTATION_SPEED;
+                }
+                
+                // Snap to target if close enough
+                if (Math.abs(p.rotation - p.targetRotation) < ROTATION_SPEED) {
+                    p.rotation = p.targetRotation;
+                }
+            }
+            
+            // Apply gravity
+            p.vy += gameState.gravity.y * GRAVITY * 60 * dt;
+            p.vx += gameState.gravity.x * GRAVITY * 60 * dt;
+            
+            // Terminal velocity
+            const speed = Math.sqrt(p.vx ** 2 + p.vy ** 2);
+            if (speed > TERMINAL_VELOCITY) {
+                const scale = TERMINAL_VELOCITY / speed;
+                p.vx *= scale;
+                p.vy *= scale;
+            }
+            
+            // Update position
+            p.x += p.vx;
+            p.y += p.vy;
+            
+            // Collision with platforms
+            p.onGround = false;
+            for (let platform of gameState.platforms) {
+                if (checkAABB(p, platform)) {
+                    // Check if hitting ceiling (death)
+                    if (platform.y === 0) {
+                        resetPlayer();
+                        return;
+                    }
+                    
+                    // Check if hitting floor below starting area (death)
+                    if (platform.y === 550 && p.x > 150) {
+                        resetPlayer();
+                        return;
+                    }
+                    
+                    // Check if hitting side walls (death)
+                    if (platform.x === -50 || platform.x === 800) {
+                        resetPlayer();
+                        return;
+                    }
+                    
+                    // Check if hitting side walls (death)
+                    if (platform.x === -50 || platform.x === 800) {
+                        resetPlayer();
+                        return;
+                    }
+                    
+                    // Push out and resolve collision
+                    const overlap = {
+                        top: (p.y + p.height) - platform.y,
+                        bottom: (platform.y + platform.height) - p.y,
+                        left: (p.x + p.width) - platform.x,
+                        right: (platform.x + platform.width) - p.x
+                    };
+                    
+                    const minOverlap = Math.min(overlap.top, overlap.bottom, overlap.left, overlap.right);
+                    
+                    // Determine if hitting from gravity direction
+                    const hittingFromGravity = 
+                        (gameState.gravity.y > 0 && minOverlap === overlap.top) ||   // DOWN: hitting from top
+                        (gameState.gravity.y < 0 && minOverlap === overlap.bottom);  // UP: hitting from bottom
+                    
+                    if (minOverlap === overlap.top) {
+                        p.y = platform.y - p.height;
+                        p.vy = 0;
+                        if (hittingFromGravity) p.onGround = true;
+                    } else if (minOverlap === overlap.bottom) {
+                        p.y = platform.y + platform.height;
+                        p.vy = 0;
+                        if (hittingFromGravity) p.onGround = true;
+                    } else if (minOverlap === overlap.left) {
+                        p.x = platform.x - p.width;
+                        p.vx = 0;
+                    } else {
+                        p.x = platform.x + platform.width;
+                        p.vx = 0;
+                    }
+                }
+            }
+            
+            // Check goal
+            if (checkAABB(p, gameState.goal)) {
+                gameState.gameWon = true;
+            }
+            
+            // Out of bounds
+            if (p.y > canvas.height + 100) {
+                resetPlayer();
+            }
+        }
+        
+        function checkAABB(a, b) {
+            return a.x < b.x + b.width &&
+                   a.x + a.width > b.x &&
+                   a.y < b.y + b.height &&
+                   a.y + a.height > b.y;
+        }
+        
+        function resetPlayer() {
+            gameState.player.x = 50;
+            gameState.player.y = 500;
+            gameState.player.vx = 0;
+            gameState.player.vy = 0;
+            gameState.player.rotation = 0;
+            gameState.player.targetRotation = 0;
+            gameState.timer = 0;
+        }
+        
+        function resetLevel() {
+            initLevel(gameState.level);
+        }
+        
+        function drawPlayer() {
+            const p = gameState.player;
+            ctx.save();
+            ctx.translate(p.x + p.width / 2, p.y + p.height / 2);
+            ctx.rotate((gameState.player.rotation * Math.PI) / 180);
+            
+            ctx.fillStyle = '#64c8ff';
+            ctx.fillRect(-p.width / 2, -p.height / 2, p.width, p.height);
+            
+            // Eyes
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(-p.width / 2 + 3, -p.height / 2 + 3, 3, 3);
+            ctx.fillRect(p.width / 2 - 6, -p.height / 2 + 3, 3, 3);
+            
+            ctx.restore();
+        }
+        
+        function render() {
+            // Clear
+            ctx.fillStyle = '#1e1e2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw goal
+            ctx.fillStyle = '#ffff00';
+            ctx.beginPath();
+            ctx.arc(gameState.goal.x + 15, gameState.goal.y + 15, 20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Draw platforms
+            ctx.fillStyle = '#646464';
+            for (let i = 0; i < gameState.platforms.length; i++) {
+                let platform = gameState.platforms[i];
+                
+                // Different color for roof (first platform)
+                if (i === 1) { // Roof is at index 1
+                    ctx.fillStyle = '#444444';
+                } else {
+                    ctx.fillStyle = '#646464';
+                }
+                
+                ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+                ctx.strokeStyle = '#969696';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(platform.x, platform.y, platform.width, platform.height);
+            }
+            
+            // Draw obstacles (removed - no spikes)
+            /*
+            ctx.fillStyle = '#ff6464';
+            for (let obstacle of gameState.obstacles) {
+                ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+            }
+            */
+            
+            // Draw player
+            drawPlayer();
+            
+            // Draw UI
+            ctx.fillStyle = '#00ff00';
+            ctx.font = '16px Courier';
+            ctx.fillText(`Level ${gameState.level} - Time: ${gameState.timer.toFixed(1)}s`, 10, 25);
+            ctx.fillStyle = gameState.gravityName === 'DOWN' ? '#ff6464' : '#64b4ff';
+            ctx.fillText(`Gravity: ${gameState.gravityName} (Press Q or E to toggle)`, 10, 45);
+            
+            if (gameState.gameWon) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#00ff00';
+                ctx.font = 'bold 40px Courier';
+                ctx.textAlign = 'center';
+                ctx.fillText('LEVEL COMPLETE!', canvas.width / 2, canvas.height / 2);
+                ctx.font = '20px Courier';
+                ctx.fillText(`Time: ${gameState.timer.toFixed(1)}s`, canvas.width / 2, canvas.height / 2 + 50);
+                ctx.font = '18px Courier';
+                ctx.fillText('Next Level Loading...', canvas.width / 2, canvas.height / 2 + 90);
+            }
+            
+            // Update info panel
+            document.getElementById('level').textContent = gameState.level;
+            document.getElementById('timer').textContent = gameState.timer.toFixed(1) + 's';
+            document.getElementById('gravity').textContent = gameState.gravityName;
+            const speed = Math.sqrt(gameState.player.vx ** 2 + gameState.player.vy ** 2);
+            document.getElementById('velocity').textContent = speed.toFixed(1);
+            document.getElementById('position').textContent = `${gameState.player.x.toFixed(0)}, ${gameState.player.y.toFixed(0)}`;
+        }
+        
+        let lastTime = Date.now();
+        let levelCompleteTime = null;
+        
+        function gameLoop() {
+            const now = Date.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.016); // Cap at 60 FPS
+            lastTime = now;
+            
+            if (!gameState.gameWon) {
+                // Handle input - slower movement
+                if (input.left) gameState.player.vx = -MOVE_SPEED;
+                else if (input.right) gameState.player.vx = MOVE_SPEED;
+                else gameState.player.vx *= FRICTION;
+                
+                if (input.jump && gameState.player.onGround) {
+                    // Jump opposite to gravity direction
+                    gameState.player.vy = -gameState.gravity.y * JUMP_STRENGTH;
+                    gameState.player.onGround = false;
+                    input.jump = false;
+                }
+                
+                gameState.timer += dt;
+                updatePhysics(dt);
+            } else {
+                // Level complete - wait 2 seconds then advance
+                if (levelCompleteTime === null) {
+                    levelCompleteTime = now;
+                }
+                
+                if (now - levelCompleteTime > 2000) {
+                    levelCompleteTime = null;
+                    initLevel(gameState.level + 1);
+                }
+            }
+            
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Keyboard events
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') input.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') input.right = true;
+            if (e.key === ' ') input.jump = true;
+            if (e.key === 'q' || e.key === 'Q') changeGravity(-1);
+            if (e.key === 'e' || e.key === 'E') changeGravity(1);
+            if (e.key === 'r' || e.key === 'R') resetLevel();
+        });
+        
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') input.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') input.right = false;
+        });
+        
+        // Start game
+        initLevel(1);
+        gameLoop();
+    </script>
+</body>
+</html>
